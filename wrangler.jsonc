@@ -18,6 +18,6 @@
   // variables de texto iguales a este archivo y borra las demás (por eso este archivo NO define `vars`).
   "keep_vars": true
   // Se crean en el panel de Cloudflare como SECRET (no van en este archivo): GHL_TOKEN y GHL_LOCATION_ID.
-  // Opcionales: GHL_PHOTOS_FIELD_ID (por defecto el campo «Fotos» de Trust, ver worker/api.js), GHL_API_VERSION,
+  // Opcionales: GHL_PHOTOS_FIELD_ID (por defecto el campo «Fotos» del CRM, ver worker/api.js), GHL_API_VERSION,
   // GHL_ADD_NOTE, GHL_TAGS. Ver README.
 }

@@ -1,20 +1,23 @@
-﻿/* Paleta y tipografías tomadas de https://trustinsuranceservices.com/ */
+﻿/* Paleta: fondo blanco, texto oscuro y acentos naranja. */
 :root {
-  --navy: #001d3d;
-  --navy-dark: #071a2d;
+  --ink: #14202e;
+  --camera: #0d0f12;
   --orange: #f65a13;
   --orange-warm: #f9a62b;
-  --white: #fafeff;
-  --bg: var(--navy);
-  --text: var(--white);
-  --line: rgb(250 254 255 / 0.18);
-  --muted: #a9b8cc;
-  --tech: #fafeff;
+  --white: #fff;
+  --bg: var(--white);
+  --text: var(--ink);
+  --line: rgb(20 32 46 / 0.2);
+  --fill: rgb(20 32 46 / 0.04);
+  --muted: #5a6575;
+  --tech: var(--ink);
+  --warm: #d4440a;
+  --danger: #c0392b;
   --font-sans: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-display: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   font-family: var(--font-sans);
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 * {
@@ -46,22 +49,10 @@ button {
 .brand-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.brand img {
-  display: block;
-  height: 40px;
-  width: auto;
 }
 
 .lang-toggle {
@@ -79,7 +70,7 @@ button {
 
 .lang-toggle:hover {
   background: var(--text);
-  color: var(--navy);
+  color: #fff;
 }
 
 .debug-badge {
@@ -183,7 +174,7 @@ button {
   padding: 0 16px;
   border: 1.5px solid var(--line);
   border-radius: 14px;
-  background: rgb(250 254 255 / 0.06);
+  background: var(--fill);
   color: var(--text);
   font: inherit;
   font-size: 1rem; /* 16px evita el zoom automático en iOS */
@@ -202,13 +193,13 @@ button {
 
 .field.invalid input,
 .vehicle-picker.invalid .vehicle-card-body {
-  border-color: #ff6b6b;
+  border-color: #d93f3f;
 }
 
 .error {
   margin: 6px 2px 0;
   font-size: 0.8rem;
-  color: #ff9b9b;
+  color: var(--danger);
 }
 
 .vehicle-picker {
@@ -246,7 +237,7 @@ button {
   padding: 10px 4px 8px;
   border: 1.5px solid var(--line);
   border-radius: 14px;
-  background: rgb(250 254 255 / 0.06);
+  background: var(--fill);
   font-size: 0.75rem;
   font-weight: 600;
   text-align: center;
@@ -256,6 +247,11 @@ button {
 .vehicle-icon {
   width: 100%;
   height: 34px;
+}
+
+/* Las siluetas se dibujan en blanco (para el visor oscuro); sobre el fondo blanco se pintan oscuras. */
+.vehicle-icon * {
+  stroke: var(--ink);
 }
 
 .vehicle-card input:checked + .vehicle-card-body {
@@ -270,7 +266,7 @@ button {
 .contact {
   margin: 6px 0 0;
   font-size: 0.8rem;
-  color: var(--orange-warm);
+  color: var(--warm);
   overflow-wrap: anywhere;
 }
 
@@ -283,7 +279,7 @@ button {
   border: 0;
   border-radius: 999px;
   background: var(--orange-warm);
-  color: var(--navy-dark);
+  color: #1a1206;
   font: inherit;
   font-size: 0.85rem;
   font-weight: 700;
@@ -302,8 +298,16 @@ button {
   min-height: 0;
   overflow: hidden;
   border-radius: 20px;
-  background: var(--navy-dark);
+  background: var(--camera);
   border: 1px solid var(--line);
+  /* El visor es oscuro (cámara y silueta blanca): dentro usa los colores claros. */
+  --text: #fafeff;
+  --muted: #b4bfcc;
+  --line: rgb(250 254 255 / 0.18);
+  --fill: rgb(250 254 255 / 0.06);
+  --tech: #fafeff;
+  --warm: var(--orange-warm);
+  color: var(--text);
 }
 
 .video {
@@ -381,7 +385,7 @@ button {
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--orange-warm);
+  color: var(--warm);
 }
 
 .announce-guide {
@@ -417,7 +421,7 @@ button {
   padding: 20px;
   overflow-y: auto;
   text-align: center;
-  background: rgb(7 26 45 / 0.94);
+  background: rgb(13 15 18 / 0.94);
 }
 
 .cam-alert-icon {
@@ -605,7 +609,7 @@ button {
   padding: 0 22px;
   border: 1.5px solid var(--line);
   border-radius: 999px;
-  background: rgb(250 254 255 / 0.06);
+  background: var(--fill);
   color: var(--text);
   font: inherit;
   font-weight: 600;
@@ -622,7 +626,7 @@ button {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--orange-warm);
+  color: var(--warm);
   font: inherit;
   font-size: 0.8rem;
   font-weight: 600;
@@ -634,7 +638,7 @@ button {
   margin: 4px 0 0;
   font-size: 0.8rem;
   line-height: 1.4;
-  color: var(--orange-warm);
+  color: var(--warm);
 }
 
 /* Teléfono en horizontal: la cámara ocupa la derecha y las instrucciones y botones quedan a la izquierda. */
@@ -677,10 +681,6 @@ button {
 
   .brand-bar {
     padding: 6px 0;
-  }
-
-  .brand img {
-    height: 28px;
   }
 
   .lang-toggle {
@@ -800,12 +800,12 @@ button {
 }
 
 .send-item.current {
-  color: var(--orange-warm);
+  color: var(--warm);
   font-weight: 600;
 }
 
 .send-item.failed {
-  color: #ff9b9b;
+  color: var(--danger);
   font-weight: 600;
 }
 
@@ -816,7 +816,7 @@ button {
 }
 
 .send-item.done .send-icon {
-  color: #4ade80;
+  color: #1f8a4c;
 }
 
 .send-note {
@@ -860,8 +860,8 @@ button {
    ============================================================================ */
 body {
   background:
-    radial-gradient(120% 70% at 50% -10%, rgb(30 90 160 / 0.45), transparent 62%),
-    var(--navy);
+    radial-gradient(120% 60% at 50% -10%, rgb(246 90 19 / 0.08), transparent 62%),
+    var(--bg);
 }
 
 #app {
@@ -896,7 +896,7 @@ h1,
 }
 
 .brand-bar {
-  border-bottom-color: rgb(250 254 255 / 0.22);
+  border-bottom-color: rgb(20 32 46 / 0.15);
 }
 
 /* Progreso: segmentos finos */
@@ -907,7 +907,7 @@ h1,
 .dot {
   height: 3px;
   border-radius: 0;
-  background: rgb(250 254 255 / 0.2);
+  background: rgb(20 32 46 / 0.15);
 }
 
 .dot.done {
@@ -915,8 +915,7 @@ h1,
 }
 
 .dot.current {
-  background: var(--tech);
-  box-shadow: 0 0 10px rgb(250 254 255 / 0.6);
+  background: var(--ink);
 }
 
 /* Botones y campos: líneas finas y esquinas más técnicas */
@@ -932,8 +931,8 @@ h1,
 }
 
 .btn.secondary {
-  box-shadow: inset 0 0 0 1.5px rgb(250 254 255 / 0.55);
-  color: var(--tech);
+  box-shadow: inset 0 0 0 1.5px rgb(20 32 46 / 0.55);
+  color: var(--ink);
 }
 
 /* Campos y tarjetas de vehículo: borde naranja grueso con un destello que le da la vuelta */
@@ -951,7 +950,7 @@ h1,
 
 .field input,
 .vehicle-card-body {
-  --inner: #0b2a4e;
+  --inner: #fff;
   --edge: conic-gradient(
     from var(--glint),
     rgb(246 90 19 / 0.7) 0%,
@@ -990,7 +989,7 @@ h1,
 
 .field.invalid input,
 .vehicle-picker.invalid .vehicle-card-body {
-  background: linear-gradient(var(--inner), var(--inner)) padding-box, #ff6b6b border-box;
+  background: linear-gradient(var(--inner), var(--inner)) padding-box, #d93f3f border-box;
   animation: none;
 }
 
@@ -1017,8 +1016,8 @@ h1,
 
 /* Visor de cámara: esquinas de mira y línea de barrido */
 .viewer {
-  border-color: rgb(250 254 255 / 0.3);
-  background: rgb(4 18 34 / 0.8);
+  border-color: rgb(20 32 46 / 0.25);
+  background: var(--camera);
 }
 
 .viewer::before {
@@ -1091,7 +1090,7 @@ h1,
 }
 
 .grid .thumb::after {
-  --c: var(--tech);
+  --c: #fff;
   --len: 14px;
   content: '';
   position: absolute;
@@ -1105,12 +1104,12 @@ h1,
 }
 
 .grid img {
-  border-color: rgb(250 254 255 / 0.3);
+  border-color: rgb(20 32 46 / 0.25);
 }
 
 .preview-card {
-  border: 1px solid rgb(250 254 255 / 0.35);
-  background: rgb(4 24 46 / 0.96);
+  border: 1px solid rgb(20 32 46 / 0.2);
+  background: var(--bg);
 }
 
 /* Transición entre pantallas: de borroso a nítido */

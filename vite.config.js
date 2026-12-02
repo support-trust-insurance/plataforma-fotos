@@ -51,11 +51,4 @@ export default defineConfig({
   define: {
     __COMMIT__: JSON.stringify(commitHash()),
   },
-  server: {
-    watch: {
-      // Los logos originales (pesados) no se importan; en Windows pueden quedar bloqueados
-      // (EBUSY) por sincronización y tumbar el servidor de desarrollo.
-      ignored: ['**/src/assets/logo.png', '**/src/assets/TRUST_LOGO_4_3.png'],
-    },
-  },
 });

@@ -1,4 +1,4 @@
-﻿# Sistema de Fotos de Vehículos — Trust Insurance Services
+﻿# Sistema de Fotos de Vehículos
 
 Plataforma web para capturar fotos de vehículos de forma guiada y validarlas automáticamente, como parte del proceso de emisión de pólizas. Está pensada para usarse desde el teléfono: la persona abre un enlace (o escanea un QR) y el sistema la acompaña paso a paso.
 
@@ -36,4 +36,4 @@ npm run dev      # sitio y servidor simulado, sin credenciales
 npm test         # pruebas automáticas
 npm run build    # versión de producción
 ```
-Modo de diagnóstico: abrir el sitio con `?debug=1` (o tocar 5 veces el logo) muestra bajo cada foto las medidas de calidad y la versión publicada.
+Modo de diagnóstico: abrir el sitio con `?debug=1` (o tocar 5 veces la barra superior) muestra bajo cada foto las medidas de calidad y la versión publicada.

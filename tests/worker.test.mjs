@@ -115,7 +115,7 @@ await test('start devuelve el ID del campo «Fotos» para que el navegador nombr
   const { body } = await call(post('/api/start', PROFILE));
   assert.equal(body.photosFieldId, 'FIELD123');
 });
-await test('sin GHL_PHOTOS_FIELD_ID se usa el campo «Fotos» de Trust por defecto', async () => {
+await test('sin GHL_PHOTOS_FIELD_ID se usa el campo «Fotos» del CRM por defecto', async () => {
   const { GHL_PHOTOS_FIELD_ID, ...withoutField } = ENV;
   const { body } = await call(post('/api/start', PROFILE), withoutField);
   assert.equal(body.photosFieldId, 'btVvykNbwpKlMzvMK7MA');

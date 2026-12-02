@@ -4,8 +4,7 @@ const SUPPORTED = ['es', 'en'];
 
 const MESSAGES = {
   es: {
-    'app.title': 'Fotos del vehículo | Trust Insurance Services',
-    'brand.name': 'Trust Insurance Services',
+    'app.title': 'Fotos del vehículo',
     'lang.switch': 'Cambiar idioma',
     'intro.title': 'Fotos de tu vehículo',
     'intro.subtitle': 'Cuéntanos sobre ti y tu vehículo para comenzar. Te guiaremos para tomar las 6 fotos.',
@@ -79,7 +78,7 @@ const MESSAGES = {
     'send.phaseFinish': 'Guardando tu información…',
     'send.errorTitle': 'No se pudo enviar',
     'send.errorNetwork': 'No pudimos conectarnos. Revisa tu internet e inténtalo de nuevo; lo que ya se envió no se repite.',
-    'send.errorLink': 'El enlace que usaste no es válido o venció. Pídele a Trust Insurance uno nuevo.',
+    'send.errorLink': 'El enlace que usaste no es válido o venció. Pide uno nuevo.',
     'send.errorServer': 'Tuvimos un problema al guardar tus fotos. Inténtalo de nuevo en unos minutos.',
     'send.retry': 'Reintentar',
     'done.title': '¡Listo!',
@@ -98,8 +97,7 @@ const MESSAGES = {
     'steps.odometro.hint': 'Con el vehículo encendido, acerca tu teléfono lo mayor posible al kilometraje del tablero hasta que los dígitos se vean grandes y nítidos.',
   },
   en: {
-    'app.title': 'Vehicle photos | Trust Insurance Services',
-    'brand.name': 'Trust Insurance Services',
+    'app.title': 'Vehicle photos',
     'lang.switch': 'Change language',
     'intro.title': 'Photos of your vehicle',
     'intro.subtitle': "Tell us about you and your vehicle to get started. We'll guide you through the 6 photos.",
@@ -173,7 +171,7 @@ const MESSAGES = {
     'send.phaseFinish': 'Saving your information…',
     'send.errorTitle': 'Could not send',
     'send.errorNetwork': "We couldn't connect. Check your internet and try again; what was already sent won't be repeated.",
-    'send.errorLink': 'The link you used is not valid or has expired. Ask Trust Insurance for a new one.',
+    'send.errorLink': 'The link you used is not valid or has expired. Ask for a new one.',
     'send.errorServer': 'We had a problem saving your photos. Try again in a few minutes.',
     'send.retry': 'Try again',
     'done.title': 'All done!',

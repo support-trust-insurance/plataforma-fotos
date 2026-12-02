@@ -17,7 +17,7 @@ const STEP_IDS = STEPS.map((step) => step.id);
 const VIN_LOCATIONS = ['windshield', 'door'];
 const CONTACT_ID = /^[A-Za-z0-9]{8,40}$/;
 const MAX_JSON_BYTES = 8 * 1024;
-// Campo personalizado «Fotos» (tipo archivo) del contacto en el CRM de Trust. No es secreto. Vive aquí y no en
+// Campo personalizado «Fotos» (tipo archivo) del contacto en el CRM. No es secreto. Vive aquí y no en
 // wrangler.jsonc a propósito: las variables de ese archivo hacen que cada despliegue reemplace las del panel
 // de Cloudflare y borre las que no estén (por ejemplo un GHL_TOKEN guardado como variable de texto).
 const DEFAULT_PHOTOS_FIELD_ID = 'btVvykNbwpKlMzvMK7MA';
