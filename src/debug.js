@@ -1,7 +1,7 @@
 // Modo de diagnóstico: muestra las medidas de cada foto para calibrar los umbrales con fotos reales.
 // Se activa con `?debug=1` en la dirección (queda guardado en el teléfono) o tocando 5 veces la barra superior.
 // `?debug=0` lo desactiva.
-const KEY = 'tru-debug';
+const KEY = 'fotos-debug';
 
 export function initDebug() {
   try {

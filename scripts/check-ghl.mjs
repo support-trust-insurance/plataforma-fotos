@@ -1,12 +1,13 @@
-﻿// Verifica la conexión REAL con BritoCRM (GoHighLevel) antes de publicar.
+﻿// Verifica la conexión REAL con el CRM (GoHighLevel) antes de publicar.
 //
-//   1. Crea el archivo .dev.vars (no se sube a git) con:   GHL_TOKEN=...   GHL_LOCATION_ID=...
+//   1. Crea el archivo .dev.vars (no se sube a git) con las variables de las dos franquicias (ver .env.example).
 //   2. npm run check:ghl            (o: node scripts/check-ghl.mjs ruta/a/una-foto.jpg)
 //
-// Crea un contacto de prueba, sube una foto, y borra el contacto.
+// En cada franquicia crea un contacto de prueba, sube 6 fotos, y borra el contacto.
 // Cada paso dice si funcionó; si falla, indica la causa más probable (token, permisos, formato).
 import { readFileSync, existsSync } from 'node:fs';
 import { createGhlClient, GhlError } from '../worker/ghl.js';
+import { FRANCHISES, franchiseConfig } from '../worker/franchises.js';
 
 function loadVars() {
   const vars = { ...process.env };
@@ -20,14 +21,6 @@ function loadVars() {
 }
 
 const vars = loadVars();
-// El ID del campo «Fotos» vive en worker/api.js (no es secreto); .dev.vars puede sobrescribirlo.
-if (!vars.GHL_PHOTOS_FIELD_ID && existsSync('worker/api.js')) {
-  vars.GHL_PHOTOS_FIELD_ID = readFileSync('worker/api.js', 'utf8').match(/DEFAULT_PHOTOS_FIELD_ID\s*=\s*'([^']+)'/)?.[1];
-}
-if (!vars.GHL_TOKEN || !vars.GHL_LOCATION_ID) {
-  console.error('Faltan GHL_TOKEN y/o GHL_LOCATION_ID. Créalos en el archivo .dev.vars (una línea por variable).');
-  process.exit(1);
-}
 
 // Una imagen JPEG mínima (1x1), por si no se indica una foto real.
 const TINY_JPEG = Buffer.from(
@@ -37,13 +30,10 @@ const TINY_JPEG = Buffer.from(
 const photoPath = process.argv[2];
 const photoBytes = photoPath ? readFileSync(photoPath) : TINY_JPEG;
 
-// GHL_BASE_URL solo sirve para probar este mismo script contra un CRM simulado; en la práctica no se define.
-const client = createGhlClient({ token: vars.GHL_TOKEN, locationId: vars.GHL_LOCATION_ID, version: vars.GHL_API_VERSION || undefined, baseUrl: vars.GHL_BASE_URL || undefined });
-
 const HINTS = {
-  401: 'El token no es válido o fue revocado. Revisa GHL_TOKEN (Ajustes > Integraciones privadas).',
-  403: 'El token no tiene permiso para esto. Agrega el scope que falta en la integración privada (contacts.write, contacts.readonly, medias.write).',
-  404: 'No se encontró. Revisa GHL_LOCATION_ID, o el recurso no existe en esta subcuenta.',
+  401: 'El token no es válido o fue revocado. Revisa el GHL_TOKEN de esa franquicia (Ajustes > Integraciones privadas).',
+  403: 'El token no tiene permiso para esto. Agrega el scope que falta en la integración privada (contacts.write, contacts.readonly, locations/customFields.readonly).',
+  404: 'No se encontró. Revisa el GHL_LOCATION_ID de esa franquicia, o el recurso no existe en esta subcuenta.',
   422: 'El CRM rechazó los datos (formato). Mira el detalle de arriba.',
   429: 'Demasiadas peticiones. Espera un minuto y vuelve a intentar.',
 };
@@ -66,34 +56,51 @@ async function step(name, fn) {
   }
 }
 
-console.log(`Probando BritoCRM (ubicación ${vars.GHL_LOCATION_ID}, Version ${vars.GHL_API_VERSION || '2021-07-28'})\n`);
+async function checkFranchise(id) {
+  const config = franchiseConfig(vars, id);
+  console.log(`\n== Franquicia ${id} ==`);
+  if (!config.token || !config.locationId) {
+    failures += 1;
+    console.log(`✗ Faltan GHL_TOKEN_${id} y/o GHL_LOCATION_ID_${id} en el archivo .dev.vars.`);
+    return;
+  }
+  // GHL_BASE_URL solo sirve para probar este mismo script contra un CRM simulado; en la práctica no se define.
+  const client = createGhlClient({ token: config.token, locationId: config.locationId, version: vars.GHL_API_VERSION || undefined, baseUrl: vars.GHL_BASE_URL || undefined });
 
-const email = `prueba+${Date.now()}@example.com`;
-const contact = await step('Crear contacto de prueba (upsert)', async () => (await client.upsertContact({ firstName: 'Prueba', lastName: 'Sistema Fotos', email, source: 'Sistema de Fotos (verificación)' })).id);
-if (contact) {
-  await step('Leer el contacto', async () => (await client.getContact(contact)).locationId === vars.GHL_LOCATION_ID ? 'pertenece a esta ubicación' : 'ATENCIÓN: otra ubicación');
-  const fieldId = vars.GHL_PHOTOS_FIELD_ID;
-  let links = [];
+  const fieldId = config.photosFieldId;
   if (!fieldId) {
     failures += 1;
-    console.log('✗ Falta GHL_PHOTOS_FIELD_ID (el ID del campo «Fotos»; vive en worker/api.js).');
-  } else {
-    // El CRM reemplaza los archivos del campo en cada subida, así que las 6 fotos van juntas en una sola llamada.
-    const six = Array.from({ length: 6 }, (_, i) => ({ blob: new Blob([photoBytes], { type: 'image/jpeg' }), name: `verificacion-${i + 1}.jpg` }));
-    links = (await step('Subir 6 fotos al campo «Fotos» (una sola llamada)', async () => {
-      const uploaded = await client.uploadContactFiles(contact, fieldId, six);
-      if (uploaded.length !== 6) throw new Error(`el CRM confirmó ${uploaded.length} archivos y se esperaban 6`);
-      return `${uploaded.length} archivos`;
-    })) ? ['ok'] : [];
-    await step('Comprobar en la ficha del contacto que el campo tiene las 6 fotos', async () => {
-      const files = Object.values((await client.getContact(contact)).customFields?.find((entry) => entry.id === fieldId)?.value ?? {});
-      if (files.length !== 6) throw new Error(`el campo tiene ${files.length} archivos y se esperaban 6`);
-      return `${files.length} archivos`;
+    console.log(`✗ Falta GHL_PHOTOS_FIELD_ID_${id}. Buscando el campo «Fotos» en la subcuenta...`);
+    await step('Campo «Fotos» encontrado (copia este ID en la variable y vuelve a ejecutar)', async () => {
+      const field = (await client.listCustomFields()).find((entry) => entry.name?.trim().toLowerCase() === 'fotos');
+      if (!field) throw new Error('no existe un campo de contacto llamado «Fotos»: créalo (tipo archivo, hasta 6 archivos)');
+      return `GHL_PHOTOS_FIELD_ID_${id}=${field.id}`;
     });
+    return;
   }
+
+  const email = `prueba+${Date.now()}@example.com`;
+  const contact = await step('Crear contacto de prueba (upsert)', async () => (await client.upsertContact({ firstName: 'Prueba', lastName: 'Sistema Fotos', email, source: 'Sistema de Fotos (verificación)' })).id);
+  if (!contact) return;
+  await step('Leer el contacto', async () => ((await client.getContact(contact)).locationId === config.locationId ? 'pertenece a esta subcuenta' : 'ATENCIÓN: otra subcuenta'));
+  // El CRM reemplaza los archivos del campo en cada subida, así que las 6 fotos van juntas en una sola llamada.
+  const six = Array.from({ length: 6 }, (_, i) => ({ blob: new Blob([photoBytes], { type: 'image/jpeg' }), name: `verificacion-${i + 1}.jpg` }));
+  await step('Subir 6 fotos al campo «Fotos» (una sola llamada)', async () => {
+    const uploaded = await client.uploadContactFiles(contact, fieldId, six);
+    if (uploaded.length !== 6) throw new Error(`el CRM confirmó ${uploaded.length} archivos y se esperaban 6`);
+    return `${uploaded.length} archivos`;
+  });
+  await step('Comprobar en la ficha del contacto que el campo tiene las 6 fotos', async () => {
+    const files = Object.values((await client.getContact(contact)).customFields?.find((entry) => entry.id === fieldId)?.value ?? {});
+    if (files.length !== 6) throw new Error(`el campo tiene ${files.length} archivos y se esperaban 6`);
+    return `${files.length} archivos`;
+  });
   await step('Borrar el contacto de prueba', async () => void (await client.deleteContact(contact)));
 }
 
-console.log(failures ? `\n${failures} paso(s) fallaron: corrige y vuelve a ejecutar.` : '\nTodo funciona: la conexión con BritoCRM está lista.');
+console.log(`Probando el CRM (Version ${vars.GHL_API_VERSION || '2021-07-28'})`);
+for (const id of FRANCHISES) await checkFranchise(id);
+
+console.log(failures ? `\n${failures} paso(s) fallaron: corrige y vuelve a ejecutar.` : '\nTodo funciona: la conexión con las dos franquicias está lista.');
 // No se usa process.exit(): en Windows cerrar a la fuerza con conexiones abiertas imprime un error de Node.
 process.exitCode = failures ? 1 : 0;

@@ -1,9 +1,10 @@
 // Envío al CRM a través del Worker (/api/*). El token del CRM nunca pasa por el navegador.
 //
 // El envío tiene dos etapas, y si algo falla se puede volver a llamar a `run()`:
-//   1. /api/start   -> contacto (el del enlace, o uno nuevo por correo/teléfono). Se hace una sola vez.
-//   2. /api/finish  -> las 6 fotos JUNTAS + datos. El CRM reemplaza (no suma) los archivos del campo "Fotos",
-//                      así que repetir esta etapa es seguro: nunca deja fotos duplicadas.
+//   1. /api/start   -> destinos: el contacto en cada subcuenta (franquicia) donde esté la persona, o uno nuevo
+//                      si no está en ninguna. Se hace una sola vez.
+//   2. /api/finish  -> las 6 fotos JUNTAS + datos, una vez por destino. El CRM reemplaza (no suma) los archivos
+//                      del campo "Fotos", así que repetir esta etapa es seguro: nunca deja fotos duplicadas.
 import { STEPS } from '../wizard/steps.js';
 import { encodeMeta } from './meta.js';
 
@@ -57,7 +58,7 @@ function defaultPost(path, body, onProgress) {
 }
 
 export function createSubmission(payload, { post = defaultPost, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
-  const state = { contactId: null, photosFieldId: null, finished: false };
+  const state = { targets: null, finished: false };
 
   // `expect` comprueba que la respuesta sea la del servidor del CRM. Sin esto, cualquier 2xx (por ejemplo la
   // página del sitio devuelta por error en lugar de la API) se daría por buena y se mostraría un falso "¡Listo!".
@@ -86,18 +87,14 @@ export function createSubmission(payload, { post = defaultPost, sleep = (ms) => 
     if (state.finished) return state;
     const { profile, lang, vinLocation } = payload;
 
-    if (!state.contactId) {
+    if (!state.targets) {
       onProgress({ phase: 'contact' });
-      const started = await call('contact', '/api/start', JSON.stringify({ ...profile, contactId: payload.contactId ?? undefined }), undefined, (data) => typeof data?.contactId === 'string' && data.contactId.length > 0 && typeof data?.photosFieldId === 'string' && data.photosFieldId.length > 0);
-      state.contactId = started.contactId;
-      state.photosFieldId = started.photosFieldId;
+      const isTarget = (entry) => [entry?.franchise, entry?.contactId, entry?.photosFieldId].every((value) => typeof value === 'string' && value.length > 0);
+      const started = await call('contact', '/api/start', JSON.stringify({ ...profile, contactId: payload.contactId ?? undefined }), undefined, (data) => Array.isArray(data?.targets) && data.targets.length > 0 && data.targets.every(isTarget));
+      state.targets = started.targets.map((entry) => ({ ...entry, done: false }));
     }
 
     const byStep = Object.fromEntries(payload.photos.map((photo) => [photo.step, photo]));
-    // El cuerpo lleva SOLO las 6 fotos, con el nombre `idDelCampo_uuid` que exige el CRM: el servidor las
-    // reenvía sin abrirlas (así gasta muy poca CPU). Los datos de apoyo van en la dirección.
-    const form = new FormData();
-    for (const step of STEPS) form.append(`${state.photosFieldId}_${crypto.randomUUID()}`, byStep[step.id].blob, `${step.id}.jpg`);
     const meta = encodeMeta({
       ...profile,
       vinLocation: vinLocation || undefined,
@@ -109,8 +106,20 @@ export function createSubmission(payload, { post = defaultPost, sleep = (ms) => 
       },
     });
 
-    onProgress({ phase: 'upload', loaded: 0, total: 1 });
-    await call('upload', `/api/finish?contactId=${encodeURIComponent(state.contactId)}&meta=${meta}`, form, (progress) => onProgress({ phase: 'upload', ...progress }), (data) => data?.ok === true);
+    // El avance cubre todos los destinos: con dos franquicias, cada subida es la mitad de la barra.
+    const count = state.targets.length;
+    for (const [index, target] of state.targets.entries()) {
+      if (target.done) continue; // en un reintento no se repiten las subidas que ya salieron bien
+      const report = (fraction) => onProgress({ phase: 'upload', loaded: (index + fraction) / count, total: 1 });
+      // El cuerpo lleva SOLO las 6 fotos, con el nombre `idDelCampo_uuid` que exige el CRM: el servidor las
+      // reenvía sin abrirlas (así gasta muy poca CPU). Los datos de apoyo van en la dirección.
+      const form = new FormData();
+      for (const step of STEPS) form.append(`${target.photosFieldId}_${crypto.randomUUID()}`, byStep[step.id].blob, `${step.id}.jpg`);
+      report(0);
+      const query = `franchise=${encodeURIComponent(target.franchise)}&contactId=${encodeURIComponent(target.contactId)}&meta=${meta}`;
+      await call('upload', `/api/finish?${query}`, form, (progress) => report(progress.loaded / progress.total), (data) => data?.ok === true);
+      target.done = true;
+    }
     state.finished = true;
     onProgress({ phase: 'done' });
     return state;

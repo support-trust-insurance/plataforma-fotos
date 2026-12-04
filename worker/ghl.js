@@ -135,6 +135,12 @@ export function createGhlClient({
       await request('addNote', `/contacts/${encodeURIComponent(contactId)}/notes`, { method: 'POST', json: { body } });
     },
 
+    // Solo lo usa scripts/check-ghl.mjs para encontrar el ID del campo «Fotos» de cada subcuenta.
+    async listCustomFields() {
+      const data = await request('listCustomFields', `/locations/${encodeURIComponent(locationId)}/customFields`, { query: { model: 'contact' } });
+      return data.customFields ?? [];
+    },
+
     // Solo lo usa scripts/check-ghl.mjs para limpiar el contacto de prueba.
     async deleteContact(contactId) {
       await request('deleteContact', `/contacts/${encodeURIComponent(contactId)}`, { method: 'DELETE' });

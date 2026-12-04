@@ -1,5 +1,5 @@
 // Internacionalización mínima: español / inglés con persistencia en localStorage.
-const STORAGE_KEY = 'tru-lang';
+const STORAGE_KEY = 'fotos-lang';
 const SUPPORTED = ['es', 'en'];
 
 const MESSAGES = {

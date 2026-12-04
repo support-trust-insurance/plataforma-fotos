@@ -1,8 +1,12 @@
 ﻿// API del Worker: recibe los datos y las fotos del wizard y las entrega a BritoCRM (GoHighLevel).
 // El token del CRM vive solo aquí (secreto de Cloudflare); el navegador nunca lo ve.
 //
-//   POST /api/start   { fullName, email, phone, vehicle, contactId? }   -> { contactId, isNew }
-//   POST /api/finish  multipart: contactId, meta (JSON), photo_<paso> x6 -> { ok, warnings }
+//   POST /api/start   { fullName, email, phone, vehicle, contactId? }   -> { targets: [{ franchise, contactId, photosFieldId, isNew }] }
+//   POST /api/finish  ?franchise&contactId&meta + multipart con las 6 fotos -> { ok, warnings }
+//
+// Hay una subcuenta del CRM por franquicia (ver franchises.js). Antes de enviar se busca a la persona en todas: las
+// fotos van a cada una donde ya exista; si no existe en ninguna, se crea en la franquicia por defecto. El navegador
+// llama a /api/finish una vez por cada destino.
 //
 // Las 6 fotos se adjuntan al campo personalizado "Fotos" del contacto (visible en su ficha). El CRM
 // REEMPLAZA los archivos del campo en cada subida, así que las 6 van juntas en una sola llamada. El servidor NO abre\n// las fotos: reenvía el cuerpo multipart que arma el navegador, para gastar muy poca CPU (ver handleFinish).
@@ -12,16 +16,12 @@ import { VEHICLE_TYPES } from '../src/wizard/guides.js';
 import { validateProfile } from '../src/wizard/profile.js';
 import { decodeMeta } from '../src/api/meta.js';
 import { createGhlClient, GhlError, normalizePhone, splitName } from './ghl.js';
+import { DEFAULT_FRANCHISE, FRANCHISES, franchiseConfig, missingVars } from './franchises.js';
 
 const STEP_IDS = STEPS.map((step) => step.id);
 const VIN_LOCATIONS = ['windshield', 'door'];
 const CONTACT_ID = /^[A-Za-z0-9]{8,40}$/;
 const MAX_JSON_BYTES = 8 * 1024;
-// Campo personalizado «Fotos» (tipo archivo) del contacto en el CRM. No es secreto. Vive aquí y no en
-// wrangler.jsonc a propósito: las variables de ese archivo hacen que cada despliegue reemplace las del panel
-// de Cloudflare y borre las que no estén (por ejemplo un GHL_TOKEN guardado como variable de texto).
-const DEFAULT_PHOTOS_FIELD_ID = 'btVvykNbwpKlMzvMK7MA';
-const photosFieldId = (env) => env.GHL_PHOTOS_FIELD_ID || DEFAULT_PHOTOS_FIELD_ID;
 const MAX_FINISH_BYTES = 42 * 1024 * 1024; // 6 fotos de hasta ~7 MB cada una
 const MIN_FINISH_BYTES = 60 * 1024; // 6 fotos de verdad pesan mucho más; menos que esto es una petición incompleta
 
@@ -82,25 +82,28 @@ const parseJson = (text) => {
   }
 };
 
-function clientFor(env, fetchImpl) {
-  return createGhlClient({ token: env.GHL_TOKEN, locationId: env.GHL_LOCATION_ID, version: env.GHL_API_VERSION || undefined, fetchImpl });
+function franchiseFor(env, id, fetchImpl) {
+  const config = franchiseConfig(env, id);
+  const client = createGhlClient({ token: config.token, locationId: config.locationId, version: env.GHL_API_VERSION || undefined, fetchImpl });
+  return { ...config, client };
 }
 
-// Comprueba que el contacto exista en esta ubicación del CRM.
-async function verifyContact(client, env, contactId) {
+// Comprueba que el contacto exista en la subcuenta de esa franquicia.
+async function verifyContact({ client, locationId }, contactId) {
   try {
     const contact = await client.getContact(contactId);
-    return !contact?.locationId || contact.locationId === env.GHL_LOCATION_ID;
+    return !contact?.locationId || contact.locationId === locationId;
   } catch (error) {
-    if (error instanceof GhlError && (error.status === 404 || error.status === 400 || error.status === 422)) return false;
+    if (error instanceof GhlError && [400, 403, 404, 422].includes(error.status)) return false;
     throw error;
   }
 }
 
 // ---- Endpoints ------------------------------------------------------------------------
 
+const target = (franchise, contactId, isNew) => ({ franchise: franchise.id, contactId, photosFieldId: franchise.photosFieldId, isNew });
+
 async function handleStart(request, env, fetchImpl) {
-  
   const body = parseJson(await request.text());
   if (!body) return fail('invalid_request', 'Solicitud no válida.');
   if (body.hp) return fail('invalid_request', 'Solicitud no válida.'); // campo trampa para bots
@@ -108,30 +111,39 @@ async function handleStart(request, env, fetchImpl) {
   const profile = { fullName: String(body.fullName ?? ''), email: String(body.email ?? ''), phone: String(body.phone ?? ''), vehicle: String(body.vehicle ?? '') };
   if (Object.keys(validateProfile(profile)).length) return fail('invalid_profile', 'Los datos del cliente no son válidos.');
 
-  const client = clientFor(env, fetchImpl);
-  if (body.contactId) {
-    if (!CONTACT_ID.test(String(body.contactId))) return fail('invalid_contact', 'El enlace no es válido.');
-    if (!(await verifyContact(client, env, body.contactId))) return fail('invalid_contact', 'El enlace no es válido.');
-    return json({ contactId: body.contactId, isNew: false, photosFieldId: photosFieldId(env) });
-  }
+  const linkId = body.contactId ? String(body.contactId) : null;
+  if (linkId && !CONTACT_ID.test(linkId)) return fail('invalid_contact', 'El enlace no es válido.');
 
   const { firstName, lastName } = splitName(profile.fullName);
   const contact = { firstName, lastName, email: profile.email.trim(), phone: normalizePhone(profile.phone), source: 'Sistema de Fotos' };
+  const franchises = FRANCHISES.map((id) => franchiseFor(env, id, fetchImpl));
 
-  // Si la persona ya es un contacto (por correo o teléfono), se usa tal cual: no se modifica ninguno de sus datos.
-  const existing = await client.findContact({ email: contact.email, phone: contact.phone });
-  if (existing?.id) return json({ contactId: existing.id, isNew: false, photosFieldId: photosFieldId(env) });
+  // Se busca en TODAS las subcuentas: por el contacto del enlace o, si no, por correo y teléfono. Si una búsqueda
+  // falla, falla el envío: seguir podría crear un contacto repetido en la franquicia por defecto.
+  // A quien ya es contacto se le usa tal cual: no se modifica ninguno de sus datos.
+  const matches = await Promise.all(
+    franchises.map(async (franchise) => {
+      if (linkId && (await verifyContact(franchise, linkId))) return { ...target(franchise, linkId, false), fromLink: true };
+      const existing = await franchise.client.findContact({ email: contact.email, phone: contact.phone });
+      return existing?.id ? target(franchise, existing.id, false) : null;
+    }),
+  );
+  if (linkId && !matches.some((match) => match?.fromLink)) return fail('invalid_contact', 'El enlace no es válido.');
 
+  const targets = matches.filter(Boolean).map(({ fromLink, ...match }) => match);
+  if (targets.length) return json({ targets });
+
+  const fallback = franchises.find((franchise) => franchise.id === DEFAULT_FRANCHISE);
   let result;
   try {
-    result = await client.upsertContact(contact);
+    result = await fallback.client.upsertContact(contact);
   } catch (error) {
     // Si el CRM rechaza el teléfono (formato), se reintenta sin él: el contacto se identifica por el correo.
-    if (error instanceof GhlError && (error.status === 400 || error.status === 422) && contact.phone) result = await client.upsertContact({ ...contact, phone: '' });
+    if (error instanceof GhlError && (error.status === 400 || error.status === 422) && contact.phone) result = await fallback.client.upsertContact({ ...contact, phone: '' });
     else throw error;
   }
   if (!result.id) return fail('crm_error', 'El CRM no devolvió el contacto.', 502);
-  return json({ contactId: result.id, isNew: result.isNew, photosFieldId: photosFieldId(env) });
+  return json({ targets: [target(fallback, result.id, result.isNew)] });
 }
 
 // Cuerpo con longitud fija: algunos servidores rechazan las subidas "por trozos" (sin Content-Length). En
@@ -147,7 +159,8 @@ async function handleFinish(request, env, fetchImpl) {
   
   const url = new URL(request.url);
   const contactId = url.searchParams.get('contactId') ?? '';
-  if (!CONTACT_ID.test(contactId)) return fail('invalid_request', 'Solicitud no válida.');
+  const franchiseId = url.searchParams.get('franchise') ?? '';
+  if (!CONTACT_ID.test(contactId) || !FRANCHISES.includes(franchiseId)) return fail('invalid_request', 'Solicitud no válida.');
 
   // Las fotos NO se abren aquí: el navegador ya armó el cuerpo multipart con los archivos nombrados como pide
   // el CRM, y se reenvía tal cual. Abrirlas (formData) y volver a armarlas gastaba ~10 ms de CPU, el límite
@@ -158,12 +171,13 @@ async function handleFinish(request, env, fetchImpl) {
   if (length > MAX_FINISH_BYTES) return fail('too_large', 'Las fotos son demasiado pesadas.', 413);
   if (length < MIN_FINISH_BYTES) return fail('invalid_photo', 'Faltan fotos.', 400);
 
-  const client = clientFor(env, fetchImpl);
-  if (!(await verifyContact(client, env, contactId))) return fail('invalid_contact', 'El contacto no existe.');
+  const franchise = franchiseFor(env, franchiseId, fetchImpl);
+  const { client } = franchise;
+  if (!(await verifyContact(franchise, contactId))) return fail('invalid_contact', 'El contacto no existe.');
 
   // Un solo intento: el flujo de la petición se consume una vez. Si falla, el navegador reintenta todo el envío
   // (es seguro: el CRM reemplaza los archivos del campo, nunca los duplica).
-  const uploaded = await client.forwardContactFiles(contactId, photosFieldId(env), { body: lengthBoundBody(request, length), contentType, contentLength: length });
+  const uploaded = await client.forwardContactFiles(contactId, franchise.photosFieldId, { body: lengthBoundBody(request, length), contentType, contentLength: length });
 
   const warnings = [];
   if (uploaded.length !== STEP_IDS.length) warnings.push('photo_count_mismatch'); // el CRM no confirmó las 6 en su respuesta
@@ -211,7 +225,7 @@ export async function route(request, env, fetchImpl = fetch) {
   const origin = request.headers.get('origin');
   if (origin && new URL(origin).host !== url.host) return fail('forbidden', 'Origen no permitido.', 403);
 
-  const missing = ['GHL_TOKEN', 'GHL_LOCATION_ID'].filter((name) => !env[name]);
+  const missing = missingVars(env);
   if (missing.length) {
     console.error('[config] faltan variables del Worker:', missing.join(', '));
     return json({ error: 'not_configured', message: 'La conexión con el CRM no está configurada.', missing }, 500);

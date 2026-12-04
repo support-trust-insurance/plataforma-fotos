@@ -1,10 +1,19 @@
 // CRM simulado con la forma de la API de GoHighLevel, para probar el servidor sin red ni token.
 // Se usa en las pruebas automáticas y en `npm run dev` (ver vite.config.js).
 //
-//   const mock = createMockGhl();
+//   const mock = createMockGhl();        // dos subcuentas: franquicias 89 y 117
 //   route(request, env, mock.fetch);   // mock.calls guarda todo lo recibido
 //   createMockGhl({ failures: { '/medias/upload-file': { status: 500, times: 1 } } })
-export function createMockGhl({ token = 'dev-token', locationId = 'dev-location', failures = {} } = {}) {
+//
+// Contactos que "ya existen": existente@example.com (o el teléfono 305 555 9999) en la 89, franquicia117@example.com
+// en la 117 y ambas@example.com en las dos. Un ID que empieza por "en117" pertenece a la 117; los demás, a la 89.
+const ACCOUNTS = { 'dev-token-89': 'dev-location-89', 'dev-token-117': 'dev-location-117' };
+const EXISTING = {
+  'dev-location-89': { 'existente@example.com': 'exist12345', '+13055559999': 'exist12345', 'ambas@example.com': 'ambas12345' },
+  'dev-location-117': { 'franquicia117@example.com': 'exist11700', 'ambas@example.com': 'ambas11700' },
+};
+
+export function createMockGhl({ failures = {} } = {}) {
   const calls = [];
   const fieldValues = {}; // archivos que tiene cada campo de cada contacto ("contacto:campo" -> archivos)
   const remaining = Object.fromEntries(Object.entries(failures).map(([path, f]) => [path, { ...f }]));
@@ -32,7 +41,9 @@ export function createMockGhl({ token = 'dev-token', locationId = 'dev-location'
     }
     calls.push(record);
 
-    if (headers.get('authorization') !== `Bearer ${token}`) return reply({ message: 'Unauthorized' }, 401);
+    const locationId = ACCOUNTS[headers.get('authorization')?.replace('Bearer ', '')];
+    if (!locationId) return reply({ message: 'Unauthorized' }, 401);
+    record.locationId = locationId;
     if (!headers.get('version')) return reply({ message: 'Version header missing' }, 400);
 
     const injected = remaining[url.pathname];
@@ -43,8 +54,11 @@ export function createMockGhl({ token = 'dev-token', locationId = 'dev-location'
 
     if (method === 'GET' && url.pathname === '/contacts/search/duplicate') {
       // Como el CRM real: 200 con el contacto si coincide el correo o el teléfono, y `contact: null` si no.
-      const known = record.query.email === 'existente@example.com' || record.query.number === '+13055559999';
-      return reply({ contact: known ? { id: 'exist12345', locationId, email: 'existente@example.com' } : null });
+      const id = EXISTING[locationId][record.query.email] ?? EXISTING[locationId][record.query.number];
+      return reply({ contact: id ? { id, locationId } : null });
+    }
+    if (method === 'GET' && url.pathname === `/locations/${locationId}/customFields`) {
+      return reply({ customFields: [{ id: `devfield${locationId.split('-').pop()}`, name: 'Fotos', dataType: 'FILE_UPLOAD' }] });
     }
     if (method === 'POST' && url.pathname === '/contacts/upsert') {
       const { email } = record.json;
@@ -53,7 +67,11 @@ export function createMockGhl({ token = 'dev-token', locationId = 'dev-location'
     const contact = url.pathname.match(/^\/contacts\/([^/]+)(\/notes|\/tags)?$/);
     if (contact) {
       const [, id, sub] = contact;
-      if (method === 'GET' && !sub) return id.startsWith('missing') ? reply({ message: 'Not found' }, 404) : reply({ contact: { id, locationId: id.startsWith('other') ? 'another-location' : locationId } });
+      if (method === 'GET' && !sub) {
+        const home = id.startsWith('en117') || id.endsWith('11700') ? 'dev-location-117' : 'dev-location-89';
+        if (id.startsWith('missing') || (!id.startsWith('other') && !id.startsWith('mock') && home !== locationId)) return reply({ message: 'Not found' }, 404);
+        return reply({ contact: { id, locationId: id.startsWith('other') ? 'another-location' : locationId } });
+      }
       if (method === 'POST' && sub === '/notes') return reply({ note: { id: `note${calls.length}`, body: record.json.body } }, 201);
       if (method === 'POST' && sub === '/tags') return reply({ tags: record.json.tags });
       if (method === 'DELETE' && !sub) return reply({ succeded: true });

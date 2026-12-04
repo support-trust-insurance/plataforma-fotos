@@ -11,7 +11,10 @@ const test = async (name, fn) => {
   console.log('ok  -', name);
 };
 
-const ENV = { GHL_TOKEN: 'dev-token', GHL_LOCATION_ID: 'dev-location', GHL_PHOTOS_FIELD_ID: 'FIELD123' };
+const ENV = {
+  GHL_TOKEN_89: 'dev-token-89', GHL_LOCATION_ID_89: 'dev-location-89', GHL_PHOTOS_FIELD_ID_89: 'FIELD89',
+  GHL_TOKEN_117: 'dev-token-117', GHL_LOCATION_ID_117: 'dev-location-117', GHL_PHOTOS_FIELD_ID_117: 'FIELD117',
+};
 const STEPS = ['frente', 'lateral-derecho', 'trasera', 'lateral-izquierdo', 'vin', 'odometro'];
 const jpeg = () => {
   const bytes = new Uint8Array(30_000);
@@ -72,7 +75,7 @@ await test('envío completo: contacto y 6 fotos en una sola subida (sin nota ni 
   assert.deepEqual(sent, ['/api/start', '/api/finish']);
   assert.equal(uploads(mock).length, 1);
   assert.equal(uploads(mock)[0].form.length, 6);
-  assert.equal(Object.keys(mock.fieldValues[`${state.contactId}:FIELD123`]).length, 6);
+  assert.equal(Object.keys(mock.fieldValues[`${state.targets[0].contactId}:FIELD89`]).length, 6);
   assert.ok(!mock.calls.some((c) => c.path.endsWith('/notes') || c.path.endsWith('/tags')), 'solo se suben las fotos');
   assert.ok(!mock.calls.some((c) => c.path.startsWith('/medias')), 'no se usa la biblioteca de medios');
   assert.deepEqual([...new Set(phases)], ['contact', 'upload', 'done']);
@@ -82,7 +85,7 @@ await test('informa el progreso de la subida', async () => {
   const { submission } = setup();
   const seen = [];
   await submission.run((p) => p.phase === 'upload' && seen.push(p));
-  assert.ok(seen.some((p) => p.loaded === 50 && p.total === 100));
+  assert.ok(seen.some((p) => p.loaded / p.total === 0.5));
 });
 
 await test('con el contacto del enlace se verifica y no se crea otro', async () => {
@@ -92,17 +95,38 @@ await test('con el contacto del enlace se verifica y no se crea otro', async () 
   assert.equal(uploads(mock)[0].query.contactId, 'link12345678');
 });
 
+const both = { profile: { fullName: 'Ana Ruiz', email: 'ambas@example.com', phone: '3055550123', vehicle: 'sedan' } };
+
+await test('quien está en las dos franquicias recibe las 6 fotos en ambas, con una sola barra de avance', async () => {
+  const { submission, mock, sent } = setup(both);
+  const seen = [];
+  await submission.run((p) => p.phase === 'upload' && seen.push(p.loaded / p.total));
+  assert.deepEqual(sent, ['/api/start', '/api/finish', '/api/finish']);
+  assert.equal(Object.keys(mock.fieldValues['ambas12345:FIELD89']).length, 6);
+  assert.equal(Object.keys(mock.fieldValues['ambas11700:FIELD117']).length, 6);
+  assert.deepEqual(seen, [0, 0.25, 0.5, 0.75]);
+});
+
+await test('si falla la segunda franquicia, el reintento no repite la primera', async () => {
+  const { submission, mock } = setup({ ...both, intercept: ({ path, count }) => (path === '/api/finish' && count >= 2 && count <= 4 ? reply(502, { error: 'crm_error' }) : null) });
+  await assert.rejects(() => submission.run(), (error) => error.stage === 'upload');
+  assert.deepEqual(submission.state.targets.map((t) => t.done), [true, false]);
+  await submission.run();
+  assert.equal(submission.state.finished, true);
+  assert.deepEqual(uploads(mock).map((c) => c.query.locationId), ['dev-location-89', 'dev-location-117']);
+});
+
 await test('si la subida falla, el reintento no vuelve a crear el contacto', async () => {
   // /api/finish falla en los 3 intentos del primer envío y funciona después.
   const { submission, mock, sent } = setup({ intercept: ({ path, count }) => (path === '/api/finish' && count <= 3 ? reply(502, { error: 'crm_error' }) : null) });
   await assert.rejects(() => submission.run(), (error) => error instanceof SubmitError && error.stage === 'upload' && error.code === 'crm_error');
   assert.equal(submission.state.finished, false);
-  const contactId = submission.state.contactId;
+  const contactId = submission.state.targets[0].contactId;
   assert.ok(contactId);
 
   await submission.run(); // segundo intento
   assert.equal(submission.state.finished, true);
-  assert.equal(submission.state.contactId, contactId);
+  assert.equal(submission.state.targets[0].contactId, contactId);
   assert.equal(sent.filter((p) => p === '/api/start').length, 1, 'el contacto no se vuelve a crear');
   assert.equal(uploads(mock).length, 1, 'solo la subida que funcionó llegó al CRM');
 });
@@ -111,11 +135,11 @@ await test('repetir la subida no duplica fotos: el campo queda con exactamente 6
   const mock = createMockGhl();
   const { submission } = setup({ mock });
   await submission.run();
-  const contactId = submission.state.contactId;
+  const contactId = submission.state.targets[0].contactId;
   // Un segundo envío completo (por ejemplo, la persona lo repite) reemplaza las fotos, no las suma.
   const again = setup({ mock, contactId });
   await again.submission.run();
-  assert.equal(Object.keys(mock.fieldValues[`${contactId}:FIELD123`]).length, 6);
+  assert.equal(Object.keys(mock.fieldValues[`${contactId}:FIELD89`]).length, 6);
 });
 
 await test('un error de red se reintenta y luego se informa como "network"', async () => {

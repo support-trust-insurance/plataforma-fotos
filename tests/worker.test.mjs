@@ -13,7 +13,10 @@ const test = async (name, fn) => {
 };
 
 const SITE = 'https://fotos.example.com';
-const ENV = { GHL_TOKEN: 'dev-token', GHL_LOCATION_ID: 'dev-location', GHL_PHOTOS_FIELD_ID: 'FIELD123' };
+const ENV = {
+  GHL_TOKEN_89: 'dev-token-89', GHL_LOCATION_ID_89: 'dev-location-89', GHL_PHOTOS_FIELD_ID_89: 'FIELD89',
+  GHL_TOKEN_117: 'dev-token-117', GHL_LOCATION_ID_117: 'dev-location-117', GHL_PHOTOS_FIELD_ID_117: 'FIELD117',
+};
 const STEPS = ['frente', 'lateral-derecho', 'trasera', 'lateral-izquierdo', 'vin', 'odometro'];
 const PROFILE = { fullName: 'Juan Pérez', email: 'juan@example.com', phone: '3055550123', vehicle: 'suv' };
 
@@ -26,10 +29,11 @@ const jpeg = (size = 20_000) => {
 const META = { ...PROFILE, vinLocation: 'door', statuses: { vin: 'unverified' }, readings: { vin: { value: '1M8GDM9AXKP042788', checksumOk: true }, odometer: { value: '087654' } } };
 // Petición de /api/finish como la arma el navegador: el contacto y los datos de apoyo van en la dirección, y el
 // cuerpo lleva SOLO las fotos, nombradas "idDelCampo_uuid".
-const finishReq = async ({ contactId = 'abc12345', meta = META, steps = STEPS, size = 20_000, headers = {}, rawBody } = {}) => {
+const finishReq = async ({ franchise = '89', contactId = 'abc12345', meta = META, steps = STEPS, size = 20_000, headers = {}, rawBody } = {}) => {
   const form = new FormData();
-  for (const step of steps) form.append(`FIELD123_${crypto.randomUUID()}`, jpeg(size), `${step}.jpg`);
+  for (const step of steps) form.append(`FIELD${franchise}_${crypto.randomUUID()}`, jpeg(size), `${step}.jpg`);
   const params = new URLSearchParams();
+  if (franchise !== null) params.set('franchise', franchise);
   if (contactId !== null) params.set('contactId', contactId);
   if (meta !== null) params.set('meta', typeof meta === 'string' ? meta : encodeMeta(meta));
   const url = `${SITE}/api/finish?${params}`;
@@ -60,33 +64,67 @@ await test('nombre con varios apellidos', () => assert.deepEqual(splitName('Juan
 await test('cada foto se guarda con el nombre de su paso', () => assert.equal(photoFileName('lateral-izquierdo'), 'lateral-izquierdo.jpg'));
 
 // ---- /api/start ----
+const AT_89 = (contactId, isNew = false) => ({ franchise: '89', contactId, photosFieldId: 'FIELD89', isNew });
+const AT_117 = (contactId, isNew = false) => ({ franchise: '117', contactId, photosFieldId: 'FIELD117', isNew });
+const upsertsOf = (mock) => mock.calls.filter((c) => c.path === '/contacts/upsert');
+
+await test('quien solo está en la 117 va a la 117, sin crear nada', async () => {
+  const { body, mock } = await call(post('/api/start', { ...PROFILE, email: 'franquicia117@example.com' }));
+  assert.deepEqual(body.targets, [AT_117('exist11700')]);
+  assert.equal(upsertsOf(mock).length, 0);
+});
+await test('quien está en las dos franquicias recibe dos destinos', async () => {
+  const { body, mock } = await call(post('/api/start', { ...PROFILE, email: 'ambas@example.com' }));
+  assert.deepEqual(body.targets, [AT_89('ambas12345'), AT_117('ambas11700')]);
+  assert.equal(upsertsOf(mock).length, 0);
+});
+await test('una persona nueva se crea solo en la 89', async () => {
+  const { body, mock } = await call(post('/api/start', PROFILE));
+  assert.equal(body.targets.length, 1);
+  assert.deepEqual([body.targets[0].franchise, body.targets[0].isNew], ['89', true]);
+  assert.deepEqual(upsertsOf(mock).map((c) => c.locationId), ['dev-location-89']);
+});
+await test('un contacto del enlace que es de la 117 va a la 117', async () => {
+  const { body } = await call(post('/api/start', { ...PROFILE, contactId: 'en11712345' }));
+  assert.deepEqual(body.targets, [AT_117('en11712345')]);
+});
+await test('contacto del enlace en la 89 que además está en la 117 por correo: las dos', async () => {
+  const { body } = await call(post('/api/start', { ...PROFILE, email: 'franquicia117@example.com', contactId: 'abc12345' }));
+  assert.deepEqual(body.targets, [AT_89('abc12345'), AT_117('exist11700')]);
+});
+await test('si falla la búsqueda en una franquicia no se crea nada', async () => {
+  const { status, mock } = await call(post('/api/start', PROFILE), { ...ENV, GHL_TOKEN_117: 'token-equivocado' });
+  assert.equal(status, 502);
+  assert.equal(upsertsOf(mock).length, 0);
+});
 await test('start crea el contacto y no envía etiquetas (reemplazarían las existentes)', async () => {
   const { status, body, mock } = await call(post('/api/start', PROFILE));
   assert.equal(status, 200);
-  assert.match(body.contactId, /^mock/);
+  assert.match(body.targets[0].contactId, /^mock/);
   const upsert = mock.calls.find((c) => c.path === '/contacts/upsert');
-  assert.equal(upsert.json.locationId, 'dev-location');
+  assert.equal(upsert.json.locationId, 'dev-location-89');
   assert.equal(upsert.json.phone, '+13055550123');
   assert.equal(upsert.json.firstName, 'Juan');
   assert.equal(upsert.json.tags, undefined);
-  assert.equal(upsert.headers.authorization, 'Bearer dev-token');
+  assert.equal(upsert.headers.authorization, 'Bearer dev-token-89');
 });
 await test('start primero busca si ya existe y solo entonces crea', async () => {
   const { mock } = await call(post('/api/start', PROFILE));
   const order = mock.calls.map((c) => `${c.method} ${c.path}`);
   assert.ok(order.indexOf('GET /contacts/search/duplicate') < order.indexOf('POST /contacts/upsert'));
-  const search = mock.calls.find((c) => c.path === '/contacts/search/duplicate');
-  assert.deepEqual(search.query, { locationId: 'dev-location', email: 'juan@example.com', number: '+13055550123' });
+  const searches = mock.calls.filter((c) => c.path === '/contacts/search/duplicate');
+  assert.deepEqual(searches.map((c) => c.query.locationId).sort(), ['dev-location-117', 'dev-location-89']);
+  for (const search of searches) assert.deepEqual([search.query.email, search.query.number], ['juan@example.com', '+13055550123']);
 });
 await test('start con un contacto que ya existe (por correo) lo usa SIN modificarlo', async () => {
   const { status, body, mock } = await call(post('/api/start', { ...PROFILE, email: 'existente@example.com', fullName: 'Otro Nombre' }));
   assert.equal(status, 200);
-  assert.deepEqual(body, { contactId: 'exist12345', isNew: false, photosFieldId: 'FIELD123' });
+  assert.deepEqual(body, { targets: [AT_89('exist12345')] });
   assert.ok(!mock.calls.some((c) => c.path === '/contacts/upsert'), 'no se actualiza el contacto existente');
 });
 await test('start con un contacto que ya existe (por teléfono) lo usa SIN modificarlo', async () => {
   const { body, mock } = await call(post('/api/start', { ...PROFILE, phone: '(305) 555-9999' }));
-  assert.equal(body.contactId, 'exist12345');
+  assert.deepEqual(body.targets, [AT_89('exist12345')]);
   assert.ok(!mock.calls.some((c) => c.path === '/contacts/upsert'));
 });
 await test('start rechaza datos inválidos', async () => assert.equal((await call(post('/api/start', { ...PROFILE, email: 'x' }))).status, 400));
@@ -94,7 +132,7 @@ await test('start rechaza el campo trampa de bots', async () => assert.equal((aw
 await test('start con contactId verifica que exista y lo devuelve', async () => {
   const { status, body, mock } = await call(post('/api/start', { ...PROFILE, contactId: 'abc12345' }));
   assert.equal(status, 200);
-  assert.equal(body.contactId, 'abc12345');
+  assert.deepEqual(body.targets, [AT_89('abc12345')]);
   assert.ok(mock.calls.some((c) => c.method === 'GET' && c.path === '/contacts/abc12345'));
   assert.ok(!mock.calls.some((c) => c.path === '/contacts/upsert'));
 });
@@ -111,14 +149,21 @@ await test('start reintenta sin teléfono si el CRM lo rechaza', async () => {
 });
 
 // ---- /api/finish ----
-await test('start devuelve el ID del campo «Fotos» para que el navegador nombre los archivos', async () => {
-  const { body } = await call(post('/api/start', PROFILE));
-  assert.equal(body.photosFieldId, 'FIELD123');
+await test('finish de la 117 usa su token, su subcuenta y su campo «Fotos»', async () => {
+  const { status, mock } = await call(await finishReq({ franchise: '117', contactId: 'en11712345' }));
+  assert.equal(status, 200);
+  const [upload] = uploads(mock);
+  assert.deepEqual(upload.query, { contactId: 'en11712345', locationId: 'dev-location-117' });
+  assert.equal(upload.headers.authorization, 'Bearer dev-token-117');
+  assert.equal(Object.keys(mock.fieldValues['en11712345:FIELD117']).length, 6);
 });
-await test('sin GHL_PHOTOS_FIELD_ID se usa el campo «Fotos» del CRM por defecto', async () => {
-  const { GHL_PHOTOS_FIELD_ID, ...withoutField } = ENV;
-  const { body } = await call(post('/api/start', PROFILE), withoutField);
-  assert.equal(body.photosFieldId, 'btVvykNbwpKlMzvMK7MA');
+await test('finish rechaza una franquicia desconocida o ausente', async () => {
+  for (const franchise of ['42', null]) assert.equal((await call(await finishReq({ franchise }))).status, 400);
+});
+await test('finish rechaza un contacto que no es de la franquicia indicada', async () => {
+  const { status, mock } = await call(await finishReq({ franchise: '117', contactId: 'abc12345' }));
+  assert.equal(status, 400);
+  assert.equal(uploads(mock).length, 0);
 });
 await test('finish sube las 6 fotos JUNTAS en una sola llamada al campo «Fotos»', async () => {
   const { status, body, mock } = await call(await finishReq());
@@ -127,11 +172,11 @@ await test('finish sube las 6 fotos JUNTAS en una sola llamada al campo «Fotos�
   assert.deepEqual(body.warnings, []);
   assert.equal(uploads(mock).length, 1, 'una sola subida: el CRM reemplaza los archivos del campo en cada subida');
   const [upload] = uploads(mock);
-  assert.deepEqual(upload.query, { contactId: 'abc12345', locationId: 'dev-location' });
+  assert.deepEqual(upload.query, { contactId: 'abc12345', locationId: 'dev-location-89' });
   assert.equal(upload.form.length, 6);
-  for (const entry of upload.form) assert.match(entry.key, /^FIELD123_[0-9a-f-]{36}$/);
+  for (const entry of upload.form) assert.match(entry.key, /^FIELD89_[0-9a-f-]{36}$/);
   assert.deepEqual(upload.form.map((entry) => entry.filename), STEPS.map(photoFileName));
-  assert.equal(Object.keys(mock.fieldValues['abc12345:FIELD123']).length, 6);
+  assert.equal(Object.keys(mock.fieldValues['abc12345:FIELD89']).length, 6);
 });
 await test('finish REENVÍA el cuerpo sin abrirlo (flujo con su longitud), para gastar poca CPU', async () => {
   const { mock } = await call(await finishReq());
@@ -245,21 +290,22 @@ await test('la nota avisa si el dígito verificador del VIN no cuadra', () => {
 
 // ---- Errores y seguridad ----
 await test('un fallo del CRM llega como 502 sin filtrar el token ni el detalle', async () => {
-  const { status, body } = await call(post('/api/start', PROFILE), { ...ENV, GHL_TOKEN: 'token-equivocado' });
+  const { status, body } = await call(post('/api/start', PROFILE), { ...ENV, GHL_TOKEN_89: 'token-equivocado' });
   assert.equal(status, 502);
   assert.equal(body.error, 'crm_error');
   assert.equal(body.step, 'findContact'); // la búsqueda del contacto es la primera llamada al CRM
   assert.ok(!JSON.stringify(body).includes('token-equivocado'));
 });
-await test('sin token configurado responde 500 not_configured y dice qué variable falta', async () => {
-  const { status, body } = await call(post('/api/start', PROFILE), { GHL_LOCATION_ID: 'x' });
+await test('sin un token configurado responde 500 not_configured y dice qué variable falta', async () => {
+  const { GHL_TOKEN_117, ...withoutToken } = ENV;
+  const { status, body } = await call(post('/api/start', PROFILE), withoutToken);
   assert.equal(status, 500);
   assert.equal(body.error, 'not_configured');
-  assert.deepEqual(body.missing, ['GHL_TOKEN']);
+  assert.deepEqual(body.missing, ['GHL_TOKEN_117']);
 });
-await test('sin ninguna variable del CRM lista las dos que faltan (solo nombres, nunca valores)', async () => {
+await test('sin ninguna variable del CRM lista las seis que faltan (solo nombres, nunca valores)', async () => {
   const { body } = await call(post('/api/start', PROFILE), {});
-  assert.deepEqual(body.missing, ['GHL_TOKEN', 'GHL_LOCATION_ID']);
+  assert.deepEqual(body.missing, ['GHL_TOKEN_89', 'GHL_LOCATION_ID_89', 'GHL_PHOTOS_FIELD_ID_89', 'GHL_TOKEN_117', 'GHL_LOCATION_ID_117', 'GHL_PHOTOS_FIELD_ID_117']);
 });
 await test('solo acepta POST', async () => assert.equal((await call(new Request(SITE + '/api/start'))).status, 405));
 await test('la ruta antigua /api/photo ya no existe', async () => assert.equal((await call(post('/api/photo', {}))).status, 404));

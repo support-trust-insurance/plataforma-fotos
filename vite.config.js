@@ -16,7 +16,15 @@ function commitHash() {
 // En desarrollo (`npm run dev`) no hay Worker de Cloudflare, así que /api/* se atiende aquí con el MISMO
 // código del Worker (worker/api.js) pero contra un CRM simulado (dev/mock-ghl.js): se puede probar todo el
 // envío sin token. GET /api/__mock muestra lo que "recibió" el CRM simulado.
-// Para probar contra el CRM real: crea `.dev.vars` con GHL_TOKEN y GHL_LOCATION_ID y usa `npm run cf:dev`.
+// Para probar contra el CRM real: crea `.dev.vars` (ver .env.example) y usa `npm run cf:dev`.
+const DEV_ENV = Object.fromEntries(
+  ['89', '117'].flatMap((id) => [
+    [`GHL_TOKEN_${id}`, `dev-token-${id}`],
+    [`GHL_LOCATION_ID_${id}`, `dev-location-${id}`],
+    [`GHL_PHOTOS_FIELD_ID_${id}`, `devfield${id}`],
+  ]),
+);
+
 function devApi() {
   return {
     name: 'dev-api',
@@ -37,7 +45,7 @@ function devApi() {
 
         const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
         const request = new Request(url, { method: req.method, headers: req.headers, ...(hasBody ? { body: Readable.toWeb(req), duplex: 'half' } : {}) });
-        const response = await route(request, { GHL_TOKEN: 'dev-token', GHL_LOCATION_ID: 'dev-location', GHL_PHOTOS_FIELD_ID: 'devfield1' }, mock.fetch);
+        const response = await route(request, DEV_ENV, mock.fetch);
         res.statusCode = response.status;
         response.headers.forEach((value, key) => res.setHeader(key, value));
         res.end(Buffer.from(await response.arrayBuffer()));
